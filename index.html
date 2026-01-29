@@ -267,14 +267,31 @@
     }
 
     signInBtn.addEventListener("click", async () => {
-      setMsg(authMsg, "Signing in...");
-      const email = emailEl.value.trim();
-      const password = passwordEl.value;
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) return setMsg(authMsg, error.message);
-      setMsg(authMsg, "");
-      await refreshSession();
-    });
+  setMsg(authMsg, "Signing in...");
+
+  const email = emailEl.value.trim();
+  const password = passwordEl.value;
+
+  try {
+    const signInPromise = sb.auth.signInWithPassword({ email, password });
+
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(
+        "Timed out: Supabase didn’t respond. Common causes: project paused, network/adblock blocking, or wrong Supabase URL/key."
+      )), 10000)
+    );
+
+    const { data, error } = await Promise.race([signInPromise, timeoutPromise]);
+
+    if (error) return setMsg(authMsg, error.message);
+
+    setMsg(authMsg, "Signed in.", "ok");
+    await refreshSession();
+  } catch (e) {
+    setMsg(authMsg, e?.message || String(e));
+  }
+});
+
 
     signUpBtn.addEventListener("click", async () => {
       setMsg(authMsg, "Creating account...");
@@ -502,9 +519,20 @@
       const escaped = s.replace(/"/g, '""');
       return needs ? `"${escaped}"` : escaped;
     }
+// Show any hidden JS errors on-screen (no console needed)
+window.addEventListener("error", (e) => {
+  const msg = e?.message || "Unknown JS error";
+  const src = e?.filename ? ` (${e.filename}:${e.lineno})` : "";
+  setMsg(authMsg, `JS error: ${msg}${src}`);
+});
+
+window.addEventListener("unhandledrejection", (e) => {
+  setMsg(authMsg, `Promise error: ${e?.reason?.message || e.reason || "Unknown rejection"}`);
+});
 
     // Boot
     refreshSession();
   </script>
 </body>
 </html>
+
