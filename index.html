@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Project Time Clock</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 0; background:#0b1220; color:#e8eefc; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 24px; }
+    .card { background:#111b33; border:1px solid rgba(255,255,255,.08); border-radius:16px; padding:16px; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; }
+    .row > * { flex: 1 1 220px; }
+    input, textarea, button, select {
+      width:100%; box-sizing:border-box; padding:10px 12px; border-radius:12px;
+      border:1px solid rgba(255,255,255,.14); background:#0b1220; color:#e8eefc;
+      outline: none;
+    }
+    textarea { min-height: 90px; resize: vertical; }
+    button { cursor:pointer; background:#2a65ff; border: none; font-weight: 600; }
+    button.secondary { background: transparent; border:1px solid rgba(255,255,255,.18); }
+    button.danger { background:#ff3b3b; }
+    button:disabled { opacity:.6; cursor:not-allowed; }
+    h1 { margin: 0 0 10px; font-size: 22px; }
+    h2 { margin: 14px 0 10px; font-size: 16px; opacity:.95; }
+    .muted { opacity:.75; font-size: 13px; }
+    .pill { display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:999px;
+      background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.12); font-size:13px; }
+    table { width:100%; border-collapse: collapse; }
+    th, td { padding:10px 8px; border-bottom:1px solid rgba(255,255,255,.08); vertical-align: top; }
+    th { text-align:left; font-size: 13px; opacity:.9; }
+    td { font-size: 13px; }
+    .topbar { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+    .spacer { height: 12px; }
+    .ok { color:#79ffa1; }
+    .warn { color:#ffcf5a; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>Project Time Clock</h1>
+        <div class="muted">Shared time tracking for your team</div>
+      </div>
+      <div class="row" style="flex:0 0 auto; align-items:center;">
+        <span id="statusPill" class="pill">Not signed in</span>
+        <button id="signOutBtn" class="secondary" style="display:none; width:auto; padding:10px 14px;">Sign out</button>
+      </div>
+    </div>
+
+    <div class="spacer"></div>
+
+    <!-- AUTH -->
+    <div id="authCard" class="card">
+      <h2>Sign in / Sign up</h2>
+      <div class="row">
+        <div>
+          <label class="muted">Email</label>
+          <input id="email" type="email" placeholder="you@school.edu" autocomplete="email" />
+        </div>
+        <div>
+          <label class="muted">Password</label>
+          <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
+        </div>
+      </div>
+      <div class="row">
+        <button id="signInBtn">Sign in</button>
+        <button id="signUpBtn" class="secondary">Create account</button>
+      </div>
+      <div id="authMsg" class="muted"></div>
+    </div>
+
+    <div class="spacer"></div>
+
+    <!-- APP -->
+    <div id="appCard" class="card" style="display:none;">
+      <div class="row" style="align-items:flex-end;">
+        <div>
+          <label class="muted">Project</label>
+          <input id="project" type="text" value="ENG 1102 Project" />
+        </div>
+        <div>
+          <label class="muted">Task</label>
+          <input id="task" type="text" placeholder="CAD, coding, testing, report..." />
+        </div>
+        <div>
+          <label class="muted">Notes</label>
+          <input id="notes" type="text" placeholder="What did you do?" />
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="row" style="align-items:center;">
+        <div class="pill">
+          <span class="muted">Timer:</span>
+          <strong id="timerText">00:00:00</strong>
+          <span id="timerState" class="muted">(stopped)</span>
+        </div>
+        <button id="startBtn">Start</button>
+        <button id="stopBtn" class="danger" disabled>Stop</button>
+        <button id="refreshBtn" class="secondary">Refresh log</button>
+        <button id="exportBtn" class="secondary">Export CSV</button>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="row" style="align-items:center;">
+        <div>
+          <h2 style="margin:0;">Team Log</h2>
+          <div class="muted">Everyone can see entries. You can edit/delete only yours.</div>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div style="overflow:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>Who</th>
+              <th>Project</th>
+              <th>Task / Notes</th>
+              <th>Duration</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="logBody">
+            <tr><td colspan="6" class="muted">No entries yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="appMsg" class="muted" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <!-- Supabase JS (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    /********************
+     * CONFIG: paste your Supabase URL + anon key here
+     ********************/
+    const SUPABASE_URL = "https://ovcbdzcaouvpoybnfmkg.supabase.co";
+    const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im92Y2JkemNhb3V2cG95Ym5mbWtnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk2MTkyNjMsImV4cCI6MjA4NTE5NTI2M30.HenWHPw3O3Q-4BPNp8AiHv5ogaLhn8BsczqstHLDeA0";
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    /********************
+     * UI elements
+     ********************/
+    const authCard = document.getElementById("authCard");
+    const appCard = document.getElementById("appCard");
+    const statusPill = document.getElementById("statusPill");
+    const signOutBtn = document.getElementById("signOutBtn");
+    const authMsg = document.getElementById("authMsg");
+    const appMsg = document.getElementById("appMsg");
+
+    const emailEl = document.getElementById("email");
+    const passwordEl = document.getElementById("password");
+    const signInBtn = document.getElementById("signInBtn");
+    const signUpBtn = document.getElementById("signUpBtn");
+
+    const projectEl = document.getElementById("project");
+    const taskEl = document.getElementById("task");
+    const notesEl = document.getElementById("notes");
+    const timerText = document.getElementById("timerText");
+    const timerState = document.getElementById("timerState");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const exportBtn = document.getElementById("exportBtn");
+    const logBody = document.getElementById("logBody");
+
+    /********************
+     * Timer state (client-side)
+     ********************/
+    let tickInterval = null;
+    let running = false;
+    let startedAt = null;     // Date
+    let activeEntryId = null; // uuid
+    let sessionUser = null;   // supabase user
+
+    function fmt2(n){ return String(n).padStart(2,"0"); }
+    function formatHMS(seconds){
+      const s = Math.max(0, Math.floor(seconds));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      return `${fmt2(h)}:${fmt2(m)}:${fmt2(r)}`;
+    }
+    function setMsg(el, txt, kind=""){
+      el.textContent = txt || "";
+      el.className = "muted " + (kind || "");
+    }
+
+    function startTick(){
+      if (tickInterval) clearInterval(tickInterval);
+      tickInterval = setInterval(() => {
+        if (!running || !startedAt) return;
+        const secs = (Date.now() - startedAt.getTime()) / 1000;
+        timerText.textContent = formatHMS(secs);
+      }, 250);
+    }
+    function stopTick(){
+      if (tickInterval) clearInterval(tickInterval);
+      tickInterval = null;
+    }
+
+    function loadLocalTimer(){
+      try {
+        const raw = localStorage.getItem("ptc_active");
+        if (!raw) return;
+        const obj = JSON.parse(raw);
+        if (!obj?.activeEntryId || !obj?.startedAt) return;
+        activeEntryId = obj.activeEntryId;
+        startedAt = new Date(obj.startedAt);
+        running = true;
+        timerState.textContent = "(running)";
+        stopBtn.disabled = false;
+        startBtn.disabled = true;
+        startTick();
+      } catch {}
+    }
+    function saveLocalTimer(){
+      if (!running || !activeEntryId || !startedAt) return;
+      localStorage.setItem("ptc_active", JSON.stringify({
+        activeEntryId,
+        startedAt: startedAt.toISOString()
+      }));
+    }
+    function clearLocalTimer(){
+      localStorage.removeItem("ptc_active");
+    }
+
+    /********************
+     * Auth
+     ********************/
+    async function refreshSession(){
+      const { data } = await sb.auth.getSession();
+      sessionUser = data?.session?.user || null;
+
+      if (sessionUser){
+        authCard.style.display = "none";
+        appCard.style.display = "block";
+        signOutBtn.style.display = "inline-block";
+        statusPill.textContent = `Signed in: ${sessionUser.email}`;
+        setMsg(authMsg, "");
+        loadLocalTimer();
+        await loadLog();
+      } else {
+        authCard.style.display = "block";
+        appCard.style.display = "none";
+        signOutBtn.style.display = "none";
+        statusPill.textContent = "Not signed in";
+        running = false;
+        startedAt = null;
+        activeEntryId = null;
+        stopTick();
+        timerText.textContent = "00:00:00";
+        timerState.textContent = "(stopped)";
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
+        clearLocalTimer();
+      }
+    }
+
+    signInBtn.addEventListener("click", async () => {
+      setMsg(authMsg, "Signing in...");
+      const email = emailEl.value.trim();
+      const password = passwordEl.value;
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) return setMsg(authMsg, error.message);
+      setMsg(authMsg, "");
+      await refreshSession();
+    });
+
+    signUpBtn.addEventListener("click", async () => {
+      setMsg(authMsg, "Creating account...");
+      const email = emailEl.value.trim();
+      const password = passwordEl.value;
+      const { error } = await sb.auth.signUp({ email, password });
+      if (error) return setMsg(authMsg, error.message);
+
+      // Depending on your Supabase auth settings, email confirmation may be required.
+      setMsg(authMsg, "Account created. If email confirmation is required, check your inbox.", "ok");
+    });
+
+    signOutBtn.addEventListener("click", async () => {
+      await sb.auth.signOut();
+      await refreshSession();
+    });
+
+    sb.auth.onAuthStateChange(() => refreshSession());
+
+    /********************
+     * Time entry actions
+     ********************/
+    startBtn.addEventListener("click", async () => {
+      if (!sessionUser) return;
+
+      const project = projectEl.value.trim() || "ENG 1102 Project";
+      const task = taskEl.value.trim();
+      const notes = notesEl.value.trim();
+
+      if (!task) {
+        return setMsg(appMsg, "Add a task before starting (e.g., CAD, wiring, coding).", "warn");
+      }
+
+      setMsg(appMsg, "Starting timer...");
+
+      const nowIso = new Date().toISOString();
+      const { data, error } = await sb
+        .from("time_entries")
+        .insert([{
+          user_id: sessionUser.id,
+          project,
+          task,
+          notes,
+          start_time: nowIso,
+          end_time: null,
+          duration_seconds: 0
+        }])
+        .select()
+        .single();
+
+      if (error) return setMsg(appMsg, error.message);
+
+      activeEntryId = data.id;
+      startedAt = new Date(nowIso);
+      running = true;
+      timerState.textContent = "(running)";
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+      saveLocalTimer();
+      startTick();
+      setMsg(appMsg, "Timer running.", "ok");
+      await loadLog();
+    });
+
+    stopBtn.addEventListener("click", async () => {
+      if (!sessionUser || !activeEntryId || !startedAt) return;
+
+      setMsg(appMsg, "Stopping timer...");
+
+      const end = new Date();
+      const durationSeconds = Math.max(0, Math.round((end.getTime() - startedAt.getTime()) / 1000));
+
+      const { error } = await sb
+        .from("time_entries")
+        .update({
+          end_time: end.toISOString(),
+          duration_seconds: durationSeconds
+        })
+        .eq("id", activeEntryId);
+
+      if (error) return setMsg(appMsg, error.message);
+
+      running = false;
+      activeEntryId = null;
+      startedAt = null;
+      stopTick();
+      clearLocalTimer();
+
+      timerText.textContent = "00:00:00";
+      timerState.textContent = "(stopped)";
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+
+      setMsg(appMsg, "Saved entry.", "ok");
+      await loadLog();
+    });
+
+    refreshBtn.addEventListener("click", loadLog);
+
+    /********************
+     * Log + CSV export
+     ********************/
+    function niceDate(iso){
+      const d = new Date(iso);
+      return d.toLocaleString();
+    }
+    function niceDuration(sec){
+      return formatHMS(sec || 0);
+    }
+
+    async function loadLog(){
+      if (!sessionUser) return;
+
+      setMsg(appMsg, "Loading log...");
+
+      // Load latest 200 entries, newest first
+      const { data, error } = await sb
+        .from("time_entries")
+        .select("id, created_at, user_id, project, task, notes, start_time, end_time, duration_seconds")
+        .order("created_at", { ascending: false })
+        .limit(200);
+
+      if (error) return setMsg(appMsg, error.message);
+
+      if (!data || data.length === 0){
+        logBody.innerHTML = `<tr><td colspan="6" class="muted">No entries yet.</td></tr>`;
+        setMsg(appMsg, "No entries yet.");
+        return;
+      }
+
+      // For "Who", we’ll display a short user id (since we’re not storing names).
+      // If you want names: add a profiles table later.
+      logBody.innerHTML = data.map(row => {
+        const who = (row.user_id === sessionUser.id) ? "You" : row.user_id.slice(0, 8);
+        const when = niceDate(row.start_time);
+        const taskNotes = `<strong>${escapeHtml(row.task || "")}</strong><br><span class="muted">${escapeHtml(row.notes || "")}</span>`;
+        const duration = niceDuration(row.duration_seconds);
+
+        const canEdit = row.user_id === sessionUser.id;
+        const actions = canEdit
+          ? `<button class="secondary" data-edit="${row.id}" style="width:auto; padding:8px 10px;">Edit</button>
+             <button class="danger" data-del="${row.id}" style="width:auto; padding:8px 10px;">Delete</button>`
+          : `<span class="muted">—</span>`;
+
+        return `
+          <tr>
+            <td>${when}</td>
+            <td>${who}</td>
+            <td>${escapeHtml(row.project || "")}</td>
+            <td>${taskNotes}</td>
+            <td>${duration}</td>
+            <td>${actions}</td>
+          </tr>
+        `;
+      }).join("");
+
+      // Hook up edit/delete buttons
+      logBody.querySelectorAll("[data-del]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const id = btn.getAttribute("data-del");
+          if (!confirm("Delete this entry?")) return;
+          const { error } = await sb.from("time_entries").delete().eq("id", id);
+          if (error) return setMsg(appMsg, error.message);
+          setMsg(appMsg, "Deleted.", "ok");
+          await loadLog();
+        });
+      });
+
+      logBody.querySelectorAll("[data-edit]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const id = btn.getAttribute("data-edit");
+          const newTask = prompt("New task name?");
+          if (newTask === null) return;
+          const newNotes = prompt("New notes? (optional)") ?? "";
+          const { error } = await sb.from("time_entries")
+            .update({ task: newTask.trim(), notes: newNotes.trim() })
+            .eq("id", id);
+          if (error) return setMsg(appMsg, error.message);
+          setMsg(appMsg, "Updated.", "ok");
+          await loadLog();
+        });
+      });
+
+      setMsg(appMsg, `Loaded ${data.length} entries.`, "ok");
+    }
+
+    function escapeHtml(str){
+      return String(str).replace(/[&<>"']/g, m => ({
+        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"
+      }[m]));
+    }
+
+    exportBtn.addEventListener("click", async () => {
+      if (!sessionUser) return;
+
+      const { data, error } = await sb
+        .from("time_entries")
+        .select("created_at,user_id,project,task,notes,start_time,end_time,duration_seconds")
+        .order("created_at", { ascending: true })
+        .limit(5000);
+
+      if (error) return setMsg(appMsg, error.message);
+
+      const header = ["created_at","user_id","project","task","notes","start_time","end_time","duration_seconds"];
+      const lines = [header.join(",")];
+
+      for (const r of (data || [])){
+        lines.push(header.map(k => csvCell(r[k])).join(","));
+      }
+
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "time_entries.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+
+      setMsg(appMsg, "Exported CSV.", "ok");
+    });
+
+    function csvCell(v){
+      const s = (v === null || v === undefined) ? "" : String(v);
+      const needs = /[",\n]/.test(s);
+      const escaped = s.replace(/"/g, '""');
+      return needs ? `"${escaped}"` : escaped;
+    }
+
+    // Boot
+    refreshSession();
+  </script>
+</body>
+</html>
